@@ -68,16 +68,36 @@ impl QuoteManager {
     }
 
     /// Enforce minimum spread floor: widen quotes if too narrow.
+    /// Takes the greater of the tick-based minimum and the commission break-even spread.
     fn enforce_min_spread(&self, bid: Decimal, ask: Decimal) -> (Decimal, Decimal) {
-        let min_spread = self.tick_size * Decimal::from(self.config.min_spread_ticks);
-        if ask - bid < min_spread {
-            let mid = (bid + ask) / Decimal::TWO;
-            let half = min_spread / Decimal::TWO;
+        let tick_min_spread = self.tick_size * Decimal::from(self.config.min_spread_ticks);
+
+        // Commission-aware break-even spread:
+        // fee_per_fill = max(mid * commission_pct, commission_min_rub)
+        // break_even_spread = 2 * fee_per_fill (one fee per side)
+        let mid = (bid + ask) / Decimal::TWO;
+        let pct_fee = mid * Decimal::try_from(self.config.commission_pct).unwrap_or(Decimal::ZERO);
+        let fee_per_fill = pct_fee.max(self.config.commission_min_rub);
+        let break_even_spread = fee_per_fill * Decimal::TWO;
+
+        let effective_min = tick_min_spread.max(break_even_spread);
+
+        if break_even_spread > tick_min_spread {
+            debug!(
+                tick_min = %tick_min_spread,
+                break_even = %break_even_spread,
+                effective_min = %effective_min,
+                "Commission floor activated"
+            );
+        }
+
+        if ask - bid < effective_min {
+            let half = effective_min / Decimal::TWO;
             let new_bid = self.round_to_tick(mid - half);
             let new_ask = self.round_to_tick(mid + half);
-            // Ensure they're at least min_spread apart after rounding
-            if new_ask - new_bid < min_spread {
-                return (new_bid, new_bid + min_spread);
+            // Ensure they're at least effective_min apart after rounding
+            if new_ask - new_bid < effective_min {
+                return (new_bid, self.round_to_tick(new_bid + effective_min));
             }
             (new_bid, new_ask)
         } else {
@@ -114,24 +134,31 @@ impl QuoteManager {
             };
 
             if should_replace {
-                // Cancel existing bid
-                if let Some(active) = self.active_bid.take() {
-                    if let Err(e) = self.cancel_quote(execution, rate_limiter, &active).await {
-                        warn!(error = %e, "Failed to cancel stale bid");
+                // Cancel existing bid — only place new order if cancel succeeds
+                let cancel_ok = if let Some(active) = self.active_bid.take() {
+                    match self.cancel_quote(execution, rate_limiter, &active).await {
+                        Ok(()) => true,
+                        Err(e) => {
+                            warn!(error = %e, "Failed to cancel bid, skipping requote (may be filled)");
+                            false
+                        }
                     }
-                }
+                } else {
+                    true // Nothing to cancel
+                };
 
-                // Place new bid
-                let f = self
-                    .place_quote(
-                        execution,
-                        rate_limiter,
-                        Side::Buy,
-                        bid_price,
-                        quote.bid_lots,
-                    )
-                    .await?;
-                fills.extend(f);
+                if cancel_ok {
+                    let f = self
+                        .place_quote(
+                            execution,
+                            rate_limiter,
+                            Side::Buy,
+                            bid_price,
+                            quote.bid_lots,
+                        )
+                        .await?;
+                    fills.extend(f);
+                }
             }
         } else {
             // Strategy says don't bid — cancel existing
@@ -150,22 +177,30 @@ impl QuoteManager {
             };
 
             if should_replace {
-                if let Some(active) = self.active_ask.take() {
-                    if let Err(e) = self.cancel_quote(execution, rate_limiter, &active).await {
-                        warn!(error = %e, "Failed to cancel stale ask");
+                let cancel_ok = if let Some(active) = self.active_ask.take() {
+                    match self.cancel_quote(execution, rate_limiter, &active).await {
+                        Ok(()) => true,
+                        Err(e) => {
+                            warn!(error = %e, "Failed to cancel ask, skipping requote (may be filled)");
+                            false
+                        }
                     }
-                }
+                } else {
+                    true
+                };
 
-                let f = self
-                    .place_quote(
-                        execution,
-                        rate_limiter,
-                        Side::Sell,
-                        ask_price,
-                        quote.ask_lots,
-                    )
-                    .await?;
-                fills.extend(f);
+                if cancel_ok {
+                    let f = self
+                        .place_quote(
+                            execution,
+                            rate_limiter,
+                            Side::Sell,
+                            ask_price,
+                            quote.ask_lots,
+                        )
+                        .await?;
+                    fills.extend(f);
+                }
             }
         } else {
             if let Some(active) = self.active_ask.take() {

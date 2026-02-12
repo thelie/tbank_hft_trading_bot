@@ -96,6 +96,9 @@ impl Pipeline {
                     self.quote_manager
                         .cancel_all(&mut self.execution, &self.rate_limiter)
                         .await;
+                    if let Err(e) = self.execution.cancel_all_orders().await {
+                        error!(error = %e, "Failed to cancel all orders on kill switch");
+                    }
                     break;
                 }
                 Event::Shutdown => {
@@ -127,6 +130,9 @@ impl Pipeline {
             self.quote_manager
                 .cancel_all(&mut self.execution, &self.rate_limiter)
                 .await;
+            if let Err(e) = self.execution.cancel_all_orders().await {
+                error!(error = %e, "Failed to cancel all orders on kill switch");
+            }
             return;
         }
 

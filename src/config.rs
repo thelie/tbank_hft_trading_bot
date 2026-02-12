@@ -107,6 +107,10 @@ pub struct StrategyConfig {
     /// Order size in lots for each side.
     #[serde(default = "default_order_lots")]
     pub order_lots: i64,
+    /// Inventory skew: shift quotes by this many ticks per lot of inventory.
+    /// Ensures the bot actively unwinds positions when the A-S σ²-based skew is negligible.
+    #[serde(default = "default_inventory_skew_ticks")]
+    pub inventory_skew_ticks: f64,
 }
 
 fn default_gamma() -> f64 { 0.1 }
@@ -116,6 +120,7 @@ fn default_volatility_window() -> usize { 100 }
 fn default_base_spread_ticks() -> i64 { 3 }
 fn default_skew_factor() -> f64 { 0.5 }
 fn default_order_lots() -> i64 { 1 }
+fn default_inventory_skew_ticks() -> f64 { 0.0 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct QuotingConfig {
@@ -128,6 +133,12 @@ pub struct QuotingConfig {
     /// Max quote age before forced refresh (milliseconds).
     #[serde(default = "default_max_quote_age_ms")]
     pub max_quote_age_ms: u64,
+    /// Commission percentage as decimal (e.g., 0.0005 = 0.05%).
+    #[serde(default)]
+    pub commission_pct: f64,
+    /// Minimum commission per fill in RUB.
+    #[serde(default)]
+    pub commission_min_rub: Decimal,
 }
 
 fn default_requote_threshold_ticks() -> i64 { 1 }
@@ -148,6 +159,11 @@ pub struct RiskConfig {
     pub price_band_pct: f64,
     #[serde(default = "default_max_open_orders")]
     pub max_open_orders: usize,
+    /// Starting capital for equity-based drawdown calculation.
+    /// When set to 0 (default), percentage-based drawdown check is disabled
+    /// (daily_loss_limit still provides absolute protection).
+    #[serde(default)]
+    pub starting_capital: Decimal,
     /// Unused — rate limiting is handled by the token-bucket RateLimiter.
     /// Kept for config compatibility.
     #[serde(default = "default_max_orders_per_sec")]
@@ -237,6 +253,12 @@ impl AppConfig {
         if self.risk.daily_loss_limit >= Decimal::ZERO {
             return Err(BotError::Config("risk.daily_loss_limit must be negative (e.g., -50000)".to_string()));
         }
+        if self.quoting.commission_pct < 0.0 {
+            return Err(BotError::Config("quoting.commission_pct must be >= 0".to_string()));
+        }
+        if self.quoting.commission_min_rub < Decimal::ZERO {
+            return Err(BotError::Config("quoting.commission_min_rub must be >= 0".to_string()));
+        }
         Ok(())
     }
 
@@ -273,11 +295,14 @@ mod tests {
                 base_spread_ticks: 3,
                 skew_factor: 0.5,
                 order_lots: 1,
+                inventory_skew_ticks: 0.0,
             },
             quoting: QuotingConfig {
                 requote_threshold_ticks: 1,
                 min_spread_ticks: 1,
                 max_quote_age_ms: 5000,
+                commission_pct: 0.0,
+                commission_min_rub: Decimal::ZERO,
             },
             risk: RiskConfig {
                 max_position_lots: 100,
@@ -286,6 +311,7 @@ mod tests {
                 max_drawdown_pct: 2.0,
                 price_band_pct: 0.5,
                 max_open_orders: 4,
+                starting_capital: Decimal::ZERO,
                 max_orders_per_sec: 10.0,
                 trading_start_hour: 7,
                 trading_end_hour: 23,
@@ -387,6 +413,20 @@ mod tests {
     fn test_zero_daily_loss_limit_rejected() {
         let mut config = valid_config();
         config.risk.daily_loss_limit = Decimal::ZERO;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn test_negative_commission_pct_rejected() {
+        let mut config = valid_config();
+        config.quoting.commission_pct = -0.001;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn test_negative_commission_min_rejected() {
+        let mut config = valid_config();
+        config.quoting.commission_min_rub = Decimal::new(-1, 0);
         assert!(config.validate().is_err());
     }
 

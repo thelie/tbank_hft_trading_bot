@@ -17,6 +17,7 @@ use crate::types::{Fill, OrderBookSnapshot, QuoteUpdate};
 /// - Bid = r - delta/2, Ask = r + delta/2
 pub struct AvellanedaStoikov {
     config: StrategyConfig,
+    tick_size: f64,
     volatility: VolatilityEstimator,
     session_start_secs: f64,
     time_horizon_secs: f64,
@@ -25,11 +26,12 @@ pub struct AvellanedaStoikov {
 }
 
 impl AvellanedaStoikov {
-    pub fn new(config: StrategyConfig) -> Self {
+    pub fn new(config: StrategyConfig, tick_size: Decimal) -> Self {
         let vol_window = config.volatility_window;
         let time_horizon = config.time_horizon_secs;
         Self {
             config,
+            tick_size: tick_size.to_f64().unwrap_or(0.005),
             volatility: VolatilityEstimator::new(vol_window),
             session_start_secs: Utc::now().timestamp() as f64,
             time_horizon_secs: time_horizon,
@@ -65,7 +67,9 @@ impl MarketMakingStrategy for AvellanedaStoikov {
         let tau = self.time_remaining_frac().max(0.001); // avoid zero
 
         // Reservation price: shifts mid based on inventory
-        let reservation = mid_f64 - q * gamma * sigma * sigma * tau;
+        // A-S theoretical skew (γσ²τ per lot) + explicit tick-based skew
+        let inventory_skew = q * self.config.inventory_skew_ticks * self.tick_size;
+        let reservation = mid_f64 - q * gamma * sigma * sigma * tau - inventory_skew;
 
         // Optimal spread
         let spread = gamma * sigma * sigma * tau + (2.0 / gamma) * (1.0 + gamma / kappa).ln();
@@ -138,6 +142,7 @@ mod tests {
             base_spread_ticks: 3,
             skew_factor: 0.5,
             order_lots: 1,
+            inventory_skew_ticks: 1.0,
         }
     }
 
@@ -158,7 +163,7 @@ mod tests {
 
     #[test]
     fn test_warmup_required() {
-        let mut strategy = AvellanedaStoikov::new(make_config());
+        let mut strategy = AvellanedaStoikov::new(make_config(), Decimal::new(1, 1));
         // First update should return None (insufficient volatility data)
         let result = strategy.on_orderbook_update(&make_snapshot(99.0, 101.0), 0);
         assert!(result.is_none());
@@ -166,7 +171,7 @@ mod tests {
 
     #[test]
     fn test_produces_quotes_after_warmup() {
-        let mut strategy = AvellanedaStoikov::new(make_config());
+        let mut strategy = AvellanedaStoikov::new(make_config(), Decimal::new(1, 1));
         let prices = [
             (99.0, 101.0),
             (99.5, 100.5),
@@ -187,7 +192,7 @@ mod tests {
 
     #[test]
     fn test_inventory_skews_quotes() {
-        let mut strategy = AvellanedaStoikov::new(make_config());
+        let mut strategy = AvellanedaStoikov::new(make_config(), Decimal::new(1, 1));
         let prices = [
             (99.0, 101.0),
             (99.5, 100.5),

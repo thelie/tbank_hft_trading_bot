@@ -113,6 +113,7 @@ mod tests {
             base_spread_ticks: 3,
             skew_factor: 0.5,
             order_lots: 1,
+            inventory_skew_ticks: 0.0,
         }
     }
 

@@ -21,6 +21,8 @@ order_lots = 10
 requote_threshold_ticks = 1
 min_spread_ticks = 1
 max_quote_age_ms = 5000
+commission_pct = 0.0
+commission_min_rub = "0"
 
 [risk]
 max_position_lots = 100
@@ -34,5 +36,5 @@ trading_start_hour = 7
 trading_end_hour = 23
 
 [logging]
-level = "debug"
+level = "info"
 json = false

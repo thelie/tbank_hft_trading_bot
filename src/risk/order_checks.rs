@@ -231,6 +231,7 @@ mod tests {
             max_drawdown_pct: 2.0,
             price_band_pct: 0.5,
             max_open_orders: 4,
+            starting_capital: Decimal::ZERO,
             max_orders_per_sec: 10.0,
             trading_start_hour: 0,  // Allow all hours for testing
             trading_end_hour: 23,

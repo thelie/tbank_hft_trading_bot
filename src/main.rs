@@ -134,7 +134,7 @@ async fn main() -> anyhow::Result<()> {
     let strategy: Box<dyn MarketMakingStrategy> = match config.strategy.strategy_type {
         StrategyType::AvellanedaStoikov => {
             info!("Using strategy: Avellaneda-Stoikov");
-            Box::new(AvellanedaStoikov::new(config.strategy.clone()))
+            Box::new(AvellanedaStoikov::new(config.strategy.clone(), tick_size))
         }
         StrategyType::SymmetricQuoting => {
             info!("Using strategy: Symmetric Quoting");
@@ -158,7 +158,12 @@ async fn main() -> anyhow::Result<()> {
         clients.orders.clone(),
         clients.sandbox.clone(),
     );
-    let position = PositionTracker::new(instrument.uid.clone());
+    let position = PositionTracker::with_commission(
+        instrument.uid.clone(),
+        config.risk.starting_capital,
+        config.quoting.commission_pct,
+        config.quoting.commission_min_rub,
+    );
     let rate_limiter = RateLimiter::new();
     let quote_manager = QuoteManager::new(
         instrument.uid.clone(),
