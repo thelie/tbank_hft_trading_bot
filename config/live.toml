@@ -5,16 +5,16 @@ endpoint = "https://invest-public-api.tinkoff.ru:443"
 app_name = "tbank_hft_trading_bot"
 
 [instrument]
-ticker = "CNYRUB_TOM"
-class_code = "CETS"
+ticker = "VTBR"
+class_code = "TQBR"
 orderbook_depth = 20
 
 [strategy]
 strategy_type = "avellaneda_stoikov"
-gamma = 0.15
-kappa = 1.5
-time_horizon_secs = 7200.0
-volatility_window = 100
+gamma = 0.5
+kappa = 15.0
+time_horizon_secs = 3600.0
+volatility_window = 50
 order_lots = 1
 
 [quoting]
@@ -27,12 +27,12 @@ max_position_lots = 50
 max_single_order_lots = 5
 daily_loss_limit = "-25000"
 max_drawdown_pct = 1.5
-price_band_pct = 0.3
+price_band_pct = 0.5
 max_open_orders = 4
 max_orders_per_sec = 8.0
 trading_start_hour = 7
 trading_end_hour = 23
 
 [logging]
-level = "info"
+level = "debug"
 json = true

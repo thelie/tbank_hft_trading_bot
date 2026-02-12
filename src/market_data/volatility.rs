@@ -9,6 +9,8 @@ pub struct VolatilityEstimator {
     window: usize,
     mid_prices: VecDeque<f64>,
     log_returns: VecDeque<f64>,
+    /// Cached last valid sigma so we don't lose it during quiet periods.
+    last_sigma: Option<f64>,
 }
 
 impl VolatilityEstimator {
@@ -17,6 +19,7 @@ impl VolatilityEstimator {
             window: window.max(2),
             mid_prices: VecDeque::with_capacity(window + 1),
             log_returns: VecDeque::with_capacity(window),
+            last_sigma: None,
         }
     }
 
@@ -43,9 +46,10 @@ impl VolatilityEstimator {
     }
 
     /// Returns the current volatility estimate (std dev of log-returns), or None if insufficient data.
-    pub fn volatility(&self) -> Option<f64> {
+    /// During quiet periods (constant price → zero variance), returns the last valid sigma.
+    pub fn volatility(&mut self) -> Option<f64> {
         if self.log_returns.len() < 2 {
-            return None;
+            return self.last_sigma;
         }
 
         let n = self.log_returns.len() as f64;
@@ -54,9 +58,11 @@ impl VolatilityEstimator {
         let sigma = variance.sqrt();
 
         if sigma.is_finite() && sigma > 0.0 {
+            self.last_sigma = Some(sigma);
             Some(sigma)
         } else {
-            None
+            // Quiet period — return last known sigma
+            self.last_sigma
         }
     }
 
@@ -89,9 +95,27 @@ mod tests {
         for _ in 0..20 {
             est.update(100.0);
         }
-        // Constant price => zero log returns => zero volatility
-        let vol = est.volatility();
-        assert!(vol.is_none() || vol.unwrap() < 1e-12);
+        // Constant price => zero log returns => returns None (no prior sigma cached)
+        assert!(est.volatility().is_none());
+    }
+
+    #[test]
+    fn test_volatility_retains_last_sigma_during_quiet_period() {
+        let mut est = VolatilityEstimator::new(5);
+        // Feed volatile data to establish a sigma
+        for p in &[100.0, 101.0, 99.5, 100.5, 102.0, 98.0] {
+            est.update(*p);
+        }
+        let sigma = est.volatility().unwrap();
+        assert!(sigma > 0.0);
+
+        // Now feed constant price (quiet period)
+        for _ in 0..20 {
+            est.update(100.0);
+        }
+        // Should retain last valid sigma, not return None
+        let retained = est.volatility().unwrap();
+        assert!(retained > 0.0, "Should retain last sigma during quiet period");
     }
 
     #[test]

@@ -21,6 +21,7 @@ pub struct AvellanedaStoikov {
     session_start_secs: f64,
     time_horizon_secs: f64,
     last_inventory: i64,
+    last_sigma: Option<f64>,
 }
 
 impl AvellanedaStoikov {
@@ -33,6 +34,7 @@ impl AvellanedaStoikov {
             session_start_secs: Utc::now().timestamp() as f64,
             time_horizon_secs: time_horizon,
             last_inventory: 0,
+            last_sigma: None,
         }
     }
 
@@ -54,6 +56,7 @@ impl MarketMakingStrategy for AvellanedaStoikov {
 
         self.volatility.update(mid_f64);
         let sigma = self.volatility.volatility()?;
+        self.last_sigma = Some(sigma);
         self.last_inventory = inventory;
 
         let gamma = self.config.gamma;
@@ -99,8 +102,7 @@ impl MarketMakingStrategy for AvellanedaStoikov {
 
     fn status_line(&self) -> String {
         let vol = self
-            .volatility
-            .volatility()
+            .last_sigma
             .map(|v| format!("{:.6}", v))
             .unwrap_or_else(|| "N/A".to_string());
         let tau = self.time_remaining_frac();
@@ -111,7 +113,7 @@ impl MarketMakingStrategy for AvellanedaStoikov {
     }
 
     fn warmup_progress(&self) -> Option<(usize, usize)> {
-        if self.volatility.is_ready() {
+        if self.last_sigma.is_some() {
             None
         } else {
             Some((self.volatility.observation_count(), self.config.volatility_window))

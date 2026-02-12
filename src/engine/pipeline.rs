@@ -1,5 +1,5 @@
 use tokio::sync::mpsc;
-use tracing::{debug, error, info, warn};
+use tracing::{error, info, warn};
 
 use crate::api::rate_limiter::RateLimiter;
 use crate::config::AppConfig;
@@ -156,7 +156,7 @@ impl Pipeline {
         let quote = match self.risk_manager.check_quote(&quote, &self.position) {
             Ok(q) => q,
             Err(e) => {
-                debug!(error = %e, "Quote rejected by risk manager");
+                warn!(error = %e, "Quote rejected by risk manager");
                 return;
             }
         };
@@ -185,7 +185,7 @@ impl Pipeline {
         let quote = match self.risk_manager.check_quote(&quote, &self.position) {
             Ok(q) => q,
             Err(e) => {
-                debug!(error = %e, "External quote rejected by risk");
+                warn!(error = %e, "External quote rejected by risk");
                 return;
             }
         };
