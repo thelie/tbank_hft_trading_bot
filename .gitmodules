@@ -1,0 +1,3 @@
+[submodule "proto/investAPI"]
+	path = proto/investAPI
+	url = https://github.com/RussianInvestments/investAPI.git
